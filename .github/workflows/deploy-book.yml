@@ -244,16 +244,40 @@ jobs:
         fi
 
     - if: ${{ steps.cache-html.outputs.cache-hit != 'true' }}
+      name: Check if sphinxcontrib.katex is installed and set build flag
+      id: katex-check
+      run: |
+        source .venv/bin/activate
+        
+        if pip show sphinxcontrib.katex &> /dev/null; then
+          echo "✓ sphinxcontrib.katex is installed"
+          echo "katex_prerender=true" >> $GITHUB_OUTPUT
+        else
+          echo "✗ sphinxcontrib.katex not found"
+          echo "katex_prerender=false" >> $GITHUB_OUTPUT
+        fi
+
+    - if: ${{ steps.cache-html.outputs.cache-hit != 'true' && steps.katex-check.outputs.katex_prerender == 'true' }}
+      name: Set up Node.js for KaTeX prerendering
+      uses: actions/setup-node@v4
+      with:
+        node-version: 'lts/*'
+
+    - if: ${{ steps.cache-html.outputs.cache-hit != 'true' }}
       name: Preprocess & build the book from branch
       run: |
+        option_release=''
         if [ "$BRANCHES_TO_PREPROCESS" == "*" ] || echo "$BRANCHES_TO_PREPROCESS" | tr ' ' '\n' | grep "^${{ matrix.branch }}$"; then
           option_release='--release'
-        else
-          option_release=''
         fi
+        
+        katex_override=""
+        if [ "${{ steps.katex-check.outputs.katex_prerender }}" == "true" ]; then
+          katex_override="-D katex_prerender=true"
+        fi
+        
         set -o pipefail
-        # https://stackoverflow.com/a/692407
-        teachbooks build $option_release book/ > >(tee stdout.log) 2> >(tee stderr.log >&2)
+        teachbooks build $option_release $katex_override book/ > >(tee stdout.log) 2> >(tee stderr.log >&2)
         set +o pipefail
 
     - name: If failed, restore a book for this branch from cache
