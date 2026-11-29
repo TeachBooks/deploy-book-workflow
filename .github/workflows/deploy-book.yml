@@ -263,6 +263,47 @@ jobs:
       with:
         node-version: 'lts/*'
 
+    - if: ${{ steps.cache-html.outputs.cache-hit != 'true' && steps.katex-check.outputs.katex_prerender == 'true' }}
+      name: Configure KaTeX prerendering in _config.yml
+      run: |
+        source .venv/bin/activate
+        python3 << 'PYTHON_EOF'
+        import yaml
+        import shutil
+        
+        config_path = "book/_config.yml"
+        config_backup = "book/_config.yml.bak"
+        
+        # Backup original config
+        shutil.copy(config_path, config_backup)
+        
+        # Load config
+        with open(config_path, 'r') as f:
+          config = yaml.safe_load(f) or {}
+        
+        # Ensure nested structure exists
+        if 'sphinx' not in config:
+          config['sphinx'] = {}
+        if 'config' not in config['sphinx']:
+          config['sphinx']['config'] = {}
+        
+        # Check if key exists and log status
+        key_existed = 'katex_prerender' in config['sphinx']['config']
+        old_value = config['sphinx']['config'].get('katex_prerender')
+        
+        # Set katex_prerender to true
+        config['sphinx']['config']['katex_prerender'] = True
+        
+        # Write updated config with proper YAML formatting
+        with open(config_path, 'w') as f:
+          yaml.dump(config, f, default_flow_style=False, sort_keys=False, allow_unicode=True)
+        
+        if key_existed:
+          print(f"✓ Updated sphinx.config.katex_prerender from {old_value} to true")
+        else:
+          print("✓ Added sphinx.config.katex_prerender = true to _config.yml")
+        PYTHON_EOF
+
     - if: ${{ steps.cache-html.outputs.cache-hit != 'true' }}
       name: Preprocess & build the book from branch
       run: |
@@ -271,14 +312,17 @@ jobs:
           option_release='--release'
         fi
         
-        katex_override=""
-        if [ "${{ steps.katex-check.outputs.katex_prerender }}" == "true" ]; then
-          katex_override="-D katex_prerender=true"
-        fi
-        
         set -o pipefail
-        teachbooks build $option_release $katex_override book/ > >(tee stdout.log) 2> >(tee stderr.log >&2)
+        teachbooks build $option_release book/ > >(tee stdout.log) 2> >(tee stderr.log >&2)
         set +o pipefail
+
+    - name: Restore original _config.yml after build
+      if: always() && steps.cache-html.outputs.cache-hit != 'true' && steps.katex-check.outputs.katex_prerender == 'true'
+      run: |
+        if [ -f book/_config.yml.bak ]; then
+          mv book/_config.yml.bak book/_config.yml
+          echo "Restored original _config.yml"
+        fi
 
     - name: If failed, restore a book for this branch from cache
       if: failure()
