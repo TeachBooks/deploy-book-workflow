@@ -270,7 +270,7 @@ jobs:
 
     - if: ${{ steps.cache-html.outputs.cache-hit != 'true' && steps.katex-check.outputs.katex_prerender == 'true' }}
       name: Configure KaTeX prerendering in _config.yml
-      uses: ./.github/actions/configure-katex
+      uses: TeachBooks/deploy-book-workflow/.github/actions/configure-katex@wait_for_upload_before_deploy
       with:
         enable: ${{ env.KATEX_PRERENDER }}
 
@@ -532,7 +532,7 @@ jobs:
         fi
 
     - name: Add a custom 404 to redirect
-      uses: ./.github/actions/create-404-redirect
+      uses: TeachBooks/deploy-book-workflow/.github/actions/create-404-redirect@wait_for_upload_before_deploy
       with:
         branches: ${{ env.BRANCHES }}
 
