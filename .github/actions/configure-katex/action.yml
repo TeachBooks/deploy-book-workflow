@@ -1,0 +1,47 @@
+name: Configure KaTeX prerendering
+description: Add sphinx.config.katex_prerender = true to book/_config.yml
+
+inputs:
+  enable:
+    description: "Enable KaTeX prerendering (true/false)"
+    required: false
+    default: 'true'
+
+runs:
+  using: composite
+  steps:
+    - name: Configure KaTeX prerendering in _config.yml
+      if: ${{ inputs.enable == 'true' }}
+      shell: bash
+      run: |
+        source .venv/bin/activate
+        python3 << 'PYTHON_EOF'
+        import yaml
+        
+        config_path = "book/_config.yml"
+        with open(config_path, 'r') as f:
+          config = yaml.safe_load(f) or {}
+        
+        if 'sphinx' not in config:
+          config['sphinx'] = {}
+        if 'config' not in config['sphinx']:
+          config['sphinx']['config'] = {}
+        
+        key_existed = 'katex_prerender' in config['sphinx']['config']
+        old_value = config['sphinx']['config'].get('katex_prerender')
+        config['sphinx']['config']['katex_prerender'] = True
+        
+        with open(config_path, 'w') as f:
+          yaml.dump(config, f, default_flow_style=False, sort_keys=False, allow_unicode=True)
+        
+        if key_existed:
+          print(f"✓ Updated sphinx.config.katex_prerender from {old_value} to true")
+        else:
+          print("✓ Added sphinx.config.katex_prerender = true to _config.yml")
+        PYTHON_EOF
+    
+    - name: KaTeX prerendering is disabled
+      if: ${{ inputs.enable != 'true' }}
+      shell: bash
+      run: |
+        echo "⊘ KaTeX prerendering is disabled (KATEX_PRERENDER='${{ inputs.enable }}')"
