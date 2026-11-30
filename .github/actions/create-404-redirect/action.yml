@@ -24,7 +24,7 @@ runs:
             <meta charset="UTF-8">
             <meta name="viewport" content="width=device-width, initial-scale=1.0">
             <title>Page Not Found</title>
-            <link rel="icon" href="https://teachbooks.io/wp-content/uploads/2024/12/cropped-TB_favicon-32x32.png" type="image/png">
+            <link rel="icon" href="https://raw.githubusercontent.com/TeachBooks/logos_and_visualisations/refs/heads/main/TB_logo/PNG/cropped-TB_favicon-32x32.png" type="image/png">
             <style>
                 body {
                     font-family: Arial, sans-serif;
@@ -181,7 +181,7 @@ runs:
         <body>
             <div class="container">
                 <a href="https://teachbooks.io/" target="_blank">
-                    <img src="https://teachbooks.io/wp-content/uploads/2025/01/GIF_TeachBooks_01_Square_800x800_Alpha.gif" alt="TeachBooks Logo" class="logo">
+                    <img src="https://raw.githubusercontent.com/TeachBooks/logos_and_visualisations/refs/heads/main/TB_logo/GIF/GIF_TeachBooks_01_Square_800x800_Alpha.gif" alt="TeachBooks Logo" class="logo">
                 </a>
                 <div class="error-code">404</div>
                 <h1 id="page-title">Page Not Found</h1>
