@@ -61,6 +61,10 @@ You can adapt the behaviour by setting repository variables as explained [here](
 - `BRANCHES_ARCHIVED` which is set to ` ` (space, no branch) whenever it's not defined in the repository variables
   - This adds a banner to the released branch: You are viewing an archived version of the book. Click here for the latest version.
   - It should be a space-separate list of branch names, e.g. 'main second third'.
+- `KATEX_PRERENDER` which is set to `true` whenever it's not defined in the repository variables
+  - This enables or disables KaTeX prerendering during the book build (requires `sphinxcontrib.katex` to be installed)
+  - Set to `false` to disable KaTeX prerendering even if the package is installed
+  - This is useful if KaTeX prerendering causes build issues or if you prefer not to prerender mathematical equations
 
 In `call-deploy-book.yml` itself you can specify the trigger for this workflow. By default, a push to any branch triggers the workflow. You can limit the branches or subdirectories.
 
@@ -198,6 +202,13 @@ teachbooks build --release book/
 ```
 
 More information about the Draft-Release workflow can be found [here](https://teachbooks.io/manual/external-content-teachbooks-v0.2.0/features/draft-release.html).
+
+## Composite Actions
+
+The Deploy Book Workflow uses reusable composite actions to organize functionality into modular, maintainable components:
+
+- **[`configure-katex`](.github/actions/configure-katex/action.yml)**: Configures KaTeX prerendering in the Jupyter Book configuration. Can be disabled via the `KATEX_PRERENDER` repository variable.
+- **[`create-404-redirect`](.github/actions/create-404-redirect/action.yml)**: Generates a custom 404 error page with branch-aware redirection logic, allowing users to be redirected to the primary branch if they access an invalid URL.
 
 ## Caching
 

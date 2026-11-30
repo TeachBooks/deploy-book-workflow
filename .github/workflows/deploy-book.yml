@@ -71,6 +71,11 @@ env:
   # Note: does not support '*'
   BRANCHES_ARCHIVED: ${{ vars.BRANCHES_ARCHIVED }}
 
+  # Enable KaTeX prerendering in Jupyter Book builds (requires sphinxcontrib.katex)
+  # Set to 'false' to disable KaTeX prerendering even if sphinxcontrib.katex is installed
+  # By default, enables KaTeX prerendering ('true')
+  KATEX_PRERENDER: ${{ vars.KATEX_PRERENDER != '' && vars.KATEX_PRERENDER || 'true' }}
+
 
 jobs:
   get-branches:
@@ -143,8 +148,6 @@ jobs:
     needs: get-branches
     if: ${{ needs.get-branches.outputs.branches != '[]' }}
     permissions:
-      pages: write
-      id-token: write
       contents: read
     strategy:
       # If one branch fails, we may still want to deploy the other
@@ -246,15 +249,40 @@ jobs:
         fi
 
     - if: ${{ steps.cache-html.outputs.cache-hit != 'true' }}
+      name: Check if sphinxcontrib.katex is installed and set build flag
+      id: katex-check
+      run: |
+        source .venv/bin/activate
+        
+        if pip show sphinxcontrib.katex &> /dev/null; then
+          echo "✓ sphinxcontrib.katex is installed"
+          echo "katex_prerender=true" >> $GITHUB_OUTPUT
+        else
+          echo "✗ sphinxcontrib.katex not found"
+          echo "katex_prerender=false" >> $GITHUB_OUTPUT
+        fi
+
+    - if: ${{ steps.cache-html.outputs.cache-hit != 'true' && steps.katex-check.outputs.katex_prerender == 'true' }}
+      name: Set up Node.js for KaTeX prerendering
+      uses: actions/setup-node@v7
+      with:
+        node-version: 'lts/*'
+
+    - if: ${{ steps.cache-html.outputs.cache-hit != 'true' && steps.katex-check.outputs.katex_prerender == 'true' }}
+      name: Configure KaTeX prerendering in _config.yml
+      uses: $/.github/actions/configure-katex
+      with:
+        enable: ${{ env.KATEX_PRERENDER }}
+
+    - if: ${{ steps.cache-html.outputs.cache-hit != 'true' }}
       name: Preprocess & build the book from branch
       run: |
+        option_release=''
         if [ "$BRANCHES_TO_PREPROCESS" == "*" ] || echo "$BRANCHES_TO_PREPROCESS" | tr ' ' '\n' | grep "^${{ matrix.branch }}$"; then
           option_release='--release'
-        else
-          option_release=''
         fi
+        
         set -o pipefail
-        # https://stackoverflow.com/a/692407
         teachbooks build $option_release book/ > >(tee stdout.log) 2> >(tee stderr.log >&2)
         set +o pipefail
 
@@ -324,6 +352,13 @@ jobs:
         name: _buildstatus-${{ env.MATRIX_BRANCH_NAME_CLEAN }}
         path: "buildstatus.txt"
 
+    # Artifact naming convention:
+    # - _summary-{branch}: Build errors/warnings for this branch
+    # - _buildstatus-{branch}: Build status indicator (✓ Released, ✗ Failed, etc.)
+    # - {branch}: Built HTML book for this branch
+    # These prefixes with underscores (_summary-*, _buildstatus-*) are used to identify and extract
+    # metadata artifacts that need special handling in the upload-books job, while the main book
+    # artifacts are organized directly by branch name in the final deployment directory.
     - name: Upload the built book HTML as an artifact
       if: always()
       uses: actions/upload-artifact@v7
@@ -331,9 +366,9 @@ jobs:
         name: ${{ env.MATRIX_BRANCH_NAME_CLEAN }}
         path: "book/_build/html"
 
-  deploy-books:
+  upload-books:
     # Run after build-books, even if it failed
-    if: always()
+    if: ${{ always() && needs.get-branches.outputs.branches != '[]' }}
     needs:
     - get-branches
     - build-books
@@ -497,239 +532,32 @@ jobs:
         fi
 
     - name: Add a custom 404 to redirect
-      env:
-        # https:(0)/(1)/uname.github.io(2)/rname(3)/bname(4) */
-        # if urlParts.len < 4, bname is undefined */
-        HTML_TEMPLATE_404_REDIRECT: |
-          <!DOCTYPE html>
-          <html lang="en">
-          <head>
-              <meta charset="UTF-8">
-              <meta name="viewport" content="width=device-width, initial-scale=1.0">
-              <title>Page Not Found</title>
-              <link rel="icon" href="https://teachbooks.io/wp-content/uploads/2024/12/cropped-TB_favicon-32x32.png" type="image/png">
-              <style>
-                  body {
-                      font-family: Arial, sans-serif;
-                      margin: 0;
-                      padding: 0;
-                      background-color: #f4f4f4;
-                      color: #333;
-                  }
-                  .container {
-                      max-width: 800px;
-                      margin: 50px auto;
-                      padding: 20px 20px 20px 20px;
-                      padding-top: 100px;
-                      background-color: #fff;
-                      box-shadow: 0 0 10px rgba(0, 0, 0, 0.1);
-                      position: relative;
-                      border-radius: 8px;
-                  }
-                  .logo {
-                      position: absolute;
-                      top: 10px;
-                      right: 10px;
-                      width: 200px;
-                      padding: 10px;
-                      background-color: #fff;
-                      border-radius: 5px;
-                      box-shadow: 0 0 5px rgba(0, 0, 0, 0.1);
-                      transition: transform 0.2s;
-                  }
-                  .logo:hover {
-                      transform: scale(1.02);
-                  }
-                  @media (max-width: 768px) {
-                      .container {
-                          margin: 20px;
-                          padding: 20px;
-                          padding-top: 40px;
-                      }
-                      .logo {
-                          position: static;
-                          display: block;
-                          margin: 0 auto 20px auto;
-                          width: 150px;
-                      }
-                      .button-container .btn {
-                          display: block !important;
-                          margin: 15px auto !important;
-                          max-width: 250px;
-                          width: 90%;
-                      }
-                  }
-                  @media (max-width: 480px) {
-                      .logo {
-                          width: 120px;
-                      }
-                      .error-code {
-                          font-size: 3em;
-                      }
-                      h1 {
-                          font-size: 2em;
-                      }
-                      .button-container .btn {
-                          display: block !important;
-                          margin: 20px auto !important;
-                          max-width: 200px;
-                          width: 80%;
-                      }
-                      .button-container {
-                          margin: 40px 0;
-                      }
-                  }
-                  h1 {
-                      font-family: 'Courier New', monospace, Arial, sans-serif;
-                      color: #85A5FF;
-                      font-size: 2.5em;
-                      margin-bottom: 20px;
-                      text-align: center;
-                  }
-                  .error-code {
-                      font-family: 'Courier New', monospace, Arial, sans-serif;
-                      font-size: 4em;
-                      color: #FFD400;
-                      text-align: center;
-                      margin: 20px 0;
-                      font-weight: bold;
-                      text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.1);
-                  }
-                  p {
-                      font-size: 1.1em;
-                      line-height: 1.6;
-                      margin-bottom: 20px;
-                      text-align: center;
-                      color: #3B60E4;
-                  }
-                  .redirecting {
-                      display: none;
-                      text-align: center;
-                      font-style: italic;
-                      color: #3B60E4;
-                      font-weight: 500;
-                  }
-                  .spinner {
-                      border: 2px solid #f3f3f3;
-                      border-top: 2px solid #FFD400;
-                      border-radius: 50%;
-                      width: 20px;
-                      height: 20px;
-                      animation: spin 1s linear infinite;
-                      display: inline-block;
-                      margin-right: 10px;
-                  }
-                  .button-container {
-                      text-align: center;
-                      margin: 30px 0;
-                  }
-                  .btn {
-                      display: inline-block;
-                      background-color: #85A5FF;
-                      color: white;
-                      padding: 12px 24px;
-                      text-decoration: none;
-                      border-radius: 5px;
-                      margin: 0 10px;
-                      transition: background-color 0.3s;
-                  }
-                  .btn:hover {
-                      background-color: #6B8FFF;
-                      text-decoration: none;
-                  }
-                  .btn-secondary {
-                      background-color: #F0F4FF;
-                      color: #85A5FF;
-                      border: 1px solid #85A5FF;
-                  }
-                  .btn-secondary:hover {
-                      background-color: #E1EBFF;
-                      color: #6B8FFF;
-                  }
-                  .btn-github {
-                      background-color: #3B60E4;
-                      color: white;
-                      border: 1px solid #3B60E4;
-                  }
-                  .btn-github:hover {
-                      background-color: #2A4BC7;
-                      color: white;
-                  }
-                  @keyframes spin {
-                      0% { transform: rotate(0deg); }
-                      100% { transform: rotate(360deg); }
-                  }
-              </style>
-          </head>
-          <body>
-              <div class="container">
-                  <a href="https://teachbooks.io/" target="_blank">
-                      <img src="https://teachbooks.io/wp-content/uploads/2025/01/GIF_TeachBooks_01_Square_800x800_Alpha.gif" alt="TeachBooks Logo" class="logo">
-                  </a>
-                  <div class="error-code">404</div>
-                  <h1 id="page-title">Page Not Found</h1>
-                  <div id="content">
-                      <p>The page you're looking for doesn't exist.</p>
-                      <div class="button-container">
-                          <a href="#" id="root-link" class="btn">Go to Homepage</a>
-                          <a href="javascript:history.back()" class="btn btn-secondary">Go Back</a>
-                          <a href="#" id="github-link" class="btn btn-github">Go to Source Code</a>
-                      </div>
-                  </div>
-                  <div id="redirecting" class="redirecting">
-                      <div class="spinner"></div>
-                      Redirecting you to the correct page...
-                  </div>
-              </div>
-              <script>
-              let currentUrl = window.location.href;
-              let urlParts = currentUrl.split('/');
-              console.log("urlParts before", urlParts);
-              let bname = urlParts[4];
-              console.log("bname", bname);
-              let branches = $BRANCHES;
-              console.log("branches", branches);
-              let rootUrl = urlParts.slice(0, 4).join('/') + '/';
-              let githubUrl = 'https://github.com/$GITHUB_REPOSITORY';
-              document.getElementById('root-link').href = rootUrl;
-              document.getElementById('github-link').href = githubUrl;
-              
-              if (!branches.includes(bname)) {
-                  document.getElementById('page-title').textContent = 'Redirecting...';
-                  document.getElementById('content').style.display = 'none';
-                  document.getElementById('redirecting').style.display = 'block';
-                  
-                  setTimeout(function() {
-                      urlParts.splice(4, 0, '$PRIMARY_BRANCH');
-                      console.log("urlParts after", urlParts);
-                      let newUrl = urlParts.join('/');
-                      window.location.href = newUrl;
-                  }, 0);
-              }
-              </script>
-          </body>
-          </html>
-        # HTML_TEMPLATE_404_TRUE: |
-        #   <!DOCTYPE html><title>404 Not Found</title>
-        #   404 Not Found
-      run: |
-        # echo "$HTML_TEMPLATE_404_TRUE" > final/404-not-found.html
-        echo "$HTML_TEMPLATE_404_REDIRECT" | envsubst | tee final/404.html
+      uses: $/.github/actions/create-404-redirect
+      with:
+        branches: ${{ env.BRANCHES }}
 
     - name: Upload final Pages artifact
       uses: actions/upload-pages-artifact@v5
       with:
         path: "final/"
 
-    - name: Deploy to GitHub Pages
-      id: deployment
-      uses: actions/deploy-pages@v5
-
     - name: Upload summary as artifact
       uses: actions/upload-artifact@v7
       with:
         name: _final-summary
         path: summary.md
+
+  deploy-books:
+    if: ${{ always() && needs.get-branches.outputs.branches != '[]' }}
+    needs: upload-books
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    steps:
+    - name: Deploy to GitHub Pages
+      id: deployment
+      uses: actions/deploy-pages@v5
 
   summarize:
     if: always()
@@ -739,6 +567,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+    # Note: The _final-summary artifact may not exist if upload-books was skipped (e.g., no branches)
+    # or if all build/upload steps failed. The summarize step handles this gracefully by checking
+    # if the summary.md file exists before attempting to append it.
     - name: Download final summary artifact
       uses: actions/download-artifact@v8
       with:
