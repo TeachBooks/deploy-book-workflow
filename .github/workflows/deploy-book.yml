@@ -532,7 +532,7 @@ jobs:
         fi
 
     - name: Add a custom 404 to redirect
-      uses: TeachBooks/deploy-book-workflow/.github/actions/create-404-redirect@wait_for_upload_before_deploy
+      uses: ./.github/actions/create-404-redirect
       with:
         branches: ${{ env.BRANCHES }}
 
