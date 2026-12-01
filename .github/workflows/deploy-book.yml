@@ -19,6 +19,7 @@ concurrency:
 # Inherit configuration variables in the environment, or assign default values.
 # Configuration variables may be set as explained here:
 # https://docs.github.com/en/actions/learn-github-actions/variables#creating-configuration-variables-for-a-repository
+# These variables needs to match exactly, including capitalization.
 env:
   
   GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
