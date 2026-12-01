@@ -183,6 +183,7 @@ Here's an example for a summary for the template book:
 > PRIMARY_BRANCH=main (default value used)
 > BRANCH_ALIASES=draft:main
 > BRANCHES_TO_DEPLOY=* (default value used)
+> BRANCHES_NOT_TO_DEPLOY= (default value used)
 > BRANCHES_TO_PREPROCESS=main
 > BEHAVIOR_PRIMARY=redirect (default value used)
 > BRANCHES_ARCHIVED= (default value used)
