@@ -14,9 +14,6 @@ runs:
       env:
         BRANCHES_JSON: ${{ inputs.branches }}
       run: |
-        # Convert JSON array to JavaScript-compatible format
-        BRANCHES_JS=$(echo "$BRANCHES_JSON" | jq -c '.')
-        
         cat > final/404.html << 'HTMLEOF'
         <!DOCTYPE html>
         <html lang="en">
@@ -204,7 +201,7 @@ runs:
             console.log("urlParts before", urlParts);
             let bname = urlParts[4];
             console.log("bname", bname);
-            let branches = BRANCHES_PLACEHOLDER;
+            let branches = $BRANCHES;
             console.log("branches", branches);
             let rootUrl = urlParts.slice(0, 4).join('/') + '/';
             let githubUrl = 'https://github.com/$GITHUB_REPOSITORY';
@@ -228,8 +225,7 @@ runs:
         </html>
         HTMLEOF
         
-        # Replace BRANCHES_PLACEHOLDER with actual branches JSON
-        sed -i "s/BRANCHES_PLACEHOLDER/$BRANCHES_JS/g" final/404.html
-        
-        # Replace environment variables using envsubst
-        PRIMARY_BRANCH="${PRIMARY_BRANCH:-main}" GITHUB_REPOSITORY="$GITHUB_REPOSITORY" envsubst < final/404.html > final/404.html.tmp && mv final/404.html.tmp final/404.html
+        BRANCHES=$(printf '%s' "$BRANCHES_JSON" | jq -c '.')
+        BRANCHES="$BRANCHES" \
+          envsubst '$BRANCHES $PRIMARY_BRANCH $GITHUB_REPOSITORY' < final/404.html > final/404.html.tmp
+        mv final/404.html.tmp final/404.html
