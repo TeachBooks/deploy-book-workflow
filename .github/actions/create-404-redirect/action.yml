@@ -14,9 +14,6 @@ runs:
       env:
         BRANCHES_JSON: ${{ inputs.branches }}
       run: |
-        # Convert JSON array to JavaScript-compatible format
-        BRANCHES_JS=$(echo "$BRANCHES_JSON" | jq -c '.')
-        
         cat > final/404.html << 'HTMLEOF'
         <!DOCTYPE html>
         <html lang="en">
@@ -207,7 +204,7 @@ runs:
             let branches = BRANCHES_PLACEHOLDER;
             console.log("branches", branches);
             let rootUrl = urlParts.slice(0, 4).join('/') + '/';
-            let githubUrl = 'https://github.com/$GITHUB_REPOSITORY';
+            let githubUrl = 'https://github.com/' + REPOSITORY_PLACEHOLDER;
             document.getElementById('root-link').href = rootUrl;
             document.getElementById('github-link').href = githubUrl;
             
@@ -217,7 +214,7 @@ runs:
                 document.getElementById('redirecting').style.display = 'block';
                 
                 setTimeout(function() {
-                    urlParts.splice(4, 0, '$PRIMARY_BRANCH');
+                    urlParts.splice(4, 0, PRIMARY_BRANCH_PLACEHOLDER);
                     console.log("urlParts after", urlParts);
                     let newUrl = urlParts.join('/');
                     window.location.href = newUrl;
@@ -228,8 +225,21 @@ runs:
         </html>
         HTMLEOF
         
-        # Replace BRANCHES_PLACEHOLDER with actual branches JSON
-        sed -i "s/BRANCHES_PLACEHOLDER/$BRANCHES_JS/g" final/404.html
-        
-        # Replace environment variables using envsubst
-        PRIMARY_BRANCH="${PRIMARY_BRANCH:-main}" GITHUB_REPOSITORY="$GITHUB_REPOSITORY" envsubst < final/404.html > final/404.html.tmp && mv final/404.html.tmp final/404.html
+        PRIMARY_BRANCH="${PRIMARY_BRANCH:-main}" python3 - <<'PY'
+        import json
+        import os
+        from pathlib import Path
+        import re
+
+        def javascript_literal(value):
+            return json.dumps(value, ensure_ascii=True).replace("<", "\\u003c")
+
+        replacements = {
+            "BRANCHES_PLACEHOLDER": javascript_literal(json.loads(os.environ["BRANCHES_JSON"])),
+            "REPOSITORY_PLACEHOLDER": javascript_literal(os.environ["GITHUB_REPOSITORY"]),
+            "PRIMARY_BRANCH_PLACEHOLDER": javascript_literal(os.environ["PRIMARY_BRANCH"]),
+        }
+        path = Path("final/404.html")
+        html = re.sub("|".join(replacements), lambda match: replacements[match.group()], path.read_text())
+        path.write_text(html)
+        PY
