@@ -226,6 +226,6 @@ runs:
         HTMLEOF
         
         BRANCHES=$(printf '%s' "$BRANCHES_JSON" | jq -c '.')
-        BRANCHES="$BRANCHES" PRIMARY_BRANCH="${PRIMARY_BRANCH:-main}" \
+        BRANCHES="$BRANCHES" \
           envsubst '$BRANCHES $PRIMARY_BRANCH $GITHUB_REPOSITORY' < final/404.html > final/404.html.tmp
         mv final/404.html.tmp final/404.html
