@@ -27,17 +27,21 @@ runs:
         if 'config' not in config['sphinx']:
           config['sphinx']['config'] = {}
         
-        key_existed = 'katex_prerender' in config['sphinx']['config']
         old_value = config['sphinx']['config'].get('katex_prerender')
-        config['sphinx']['config']['katex_prerender'] = True
         
-        with open(config_path, 'w') as f:
-          yaml.dump(config, f, default_flow_style=False, sort_keys=False, allow_unicode=True)
-        
-        if key_existed:
-          print(f"✓ Updated sphinx.config.katex_prerender from {old_value} to true")
+        if old_value is True:
+          pass
         else:
-          print("✓ Added sphinx.config.katex_prerender = true to _config.yml")
+          key_existed = 'katex_prerender' in config['sphinx']['config']
+          config['sphinx']['config']['katex_prerender'] = True
+          
+          with open(config_path, 'w') as f:
+            yaml.dump(config, f, default_flow_style=False, sort_keys=False, allow_unicode=True)
+          
+          if key_existed:
+            print(f"✓ Updated `sphinx.config.katex_prerender` from `false` to `true` in `_config.yml`.")
+          else:
+            print("✓ Added `sphinx.config.katex_prerender = true` to `_config.yml`.")
         PYTHON_EOF
     
     - name: KaTeX prerendering is disabled
