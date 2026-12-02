@@ -39,7 +39,7 @@ Check out [this exercise](https://teachbooks.io/template/exercises/004.html) in 
 
 ## Customize the workflow: TeachBook releasing settings
 
-You can adapt the behaviour by setting repository variables as explained [here](https://docs.github.com/en/actions/learn-github-actions/variables#creating-configuration-variables-for-a-repository) or using the [VS Code Extension GitHub Actions](https://marketplace.visualstudio.com/items?itemName=GitHub.vscode-github-actions). Define the following repository variables:
+You can adapt the behaviour by setting repository variables as explained [here](https://docs.github.com/en/actions/learn-github-actions/variables#creating-configuration-variables-for-a-repository) or using the [VS Code Extension GitHub Actions](https://marketplace.visualstudio.com/items?itemName=GitHub.vscode-github-actions). These variables need to match exactly, including capitalization. Define the following repository variables:
 - `PRIMARY_BRANCH` which is set to `main` whenever it's not defined in the repository variables.
   - This sets the branch or alias (when using 'redirect' for `BEHAVIOR_PRIMARY`) which is shown on root.
   - It is advised to show either your default branch on root, or the branch shared with your primary/active book audience (e.g., your current students).
@@ -54,6 +54,9 @@ You can adapt the behaviour by setting repository variables as explained [here](
 - `BRANCHES_TO_DEPLOY`  which is set to `*` (all branches) whenever it's not defined in the repository variables.
   - This defines the branches to deploy.
   - It should be a space-separated list of branch names, e.g. 'main second third'.
+- `BRANCHES_NOT_TO_DEPLOY` which is empty whenever it's not defined in the repository variables.
+  - This excludes branches from the deployment list, including when `BRANCHES_TO_DEPLOY` is `*`. In doing so, it overrules branches mentioned in `BRANCHES_TO_DEPLOY`.
+  - It should be a space-separated list of branch names, e.g. 'draft experiment'.
 - `BRANCHES_TO_PREPROCESS` which is set to ` ` (just a space = no branch) whenever it's not defined in the repository variables
   - This defines the branches to preprocess with the [`TeachBooks` package](https://teachbooks.io/TeachBooks/cli/cli.html#cmdoption-teachbooks-build), which removed book-pages and config lines defined with `# START REMOVE-FROM-RELEASE` and `# END REMOVE-FROM-RELEASE`
   - It should be a space-separated list of branch names, e.g. 'main second third'.
@@ -180,6 +183,7 @@ Here's an example for a summary for the template book:
 > PRIMARY_BRANCH=main (default value used)
 > BRANCH_ALIASES=draft:main
 > BRANCHES_TO_DEPLOY=* (default value used)
+> BRANCHES_NOT_TO_DEPLOY= (default value used)
 > BRANCHES_TO_PREPROCESS=main
 > BEHAVIOR_PRIMARY=redirect (default value used)
 > BRANCHES_ARCHIVED= (default value used)
