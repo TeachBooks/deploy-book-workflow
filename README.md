@@ -39,7 +39,7 @@ Check out [this exercise](https://teachbooks.io/template/exercises/004.html) in 
 
 ## Customize the workflow: TeachBook releasing settings
 
-You can adapt the behaviour by setting repository variables as explained [here](https://docs.github.com/en/actions/learn-github-actions/variables#creating-configuration-variables-for-a-repository) or using the [VS Code Extension GitHub Actions](https://marketplace.visualstudio.com/items?itemName=GitHub.vscode-github-actions). These variables needs to match exactly, including capitalization. Define the following repository variables:
+You can adapt the behaviour by setting repository variables as explained [here](https://docs.github.com/en/actions/learn-github-actions/variables#creating-configuration-variables-for-a-repository) or using the [VS Code Extension GitHub Actions](https://marketplace.visualstudio.com/items?itemName=GitHub.vscode-github-actions). These variables need to match exactly, including capitalization. Define the following repository variables:
 - `PRIMARY_BRANCH` which is set to `main` whenever it's not defined in the repository variables.
   - This sets the branch or alias (when using 'redirect' for `BEHAVIOR_PRIMARY`) which is shown on root.
   - It is advised to show either your default branch on root, or the branch shared with your primary/active book audience (e.g., your current students).
