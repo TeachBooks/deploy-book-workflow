@@ -19,6 +19,7 @@ concurrency:
 # Inherit configuration variables in the environment, or assign default values.
 # Configuration variables may be set as explained here:
 # https://docs.github.com/en/actions/learn-github-actions/variables#creating-configuration-variables-for-a-repository
+# These variables need to match exactly, including capitalization.
 env:
   
   GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -58,6 +59,11 @@ env:
   # Space-separated list of branch names, e.g. 'main second third'.
   # By default, deploy all branches. This is indicated by '*'.
   BRANCHES_TO_DEPLOY: ${{ vars.BRANCHES_TO_DEPLOY != '' && vars.BRANCHES_TO_DEPLOY || '*' }}
+
+  # Which branches not to release
+  # Space-separated list of branch names, e.g. 'draft experiment'.
+  # By default, no branches are excluded ('').
+  BRANCHES_NOT_TO_DEPLOY: ${{ vars.BRANCHES_NOT_TO_DEPLOY }}
 
   # Preprocessing is described here: (as described here: https://teachbooks.github.io/TeachBooks/cli/cli.html#teachbooks-build)
   # Space-separated list of branch names, e.g. 'main second third'.
@@ -101,12 +107,19 @@ jobs:
           branches=$(echo "$BRANCHES_TO_DEPLOY" | tr ' ' '\n' | grep -E '\S')
         fi
 
+        # Remove branches listed in BRANCHES_NOT_TO_DEPLOY
+        printf '%s\n' "$BRANCHES_NOT_TO_DEPLOY" | tr ' ' '\n' | awk 'NF' > excluded_branches.txt
+        if [ -s excluded_branches.txt ]; then
+          branches=$(printf '%s\n' "$branches" | tr ' ' '\n' |
+            awk 'NR == FNR { excluded[$0] = 1; next } NF && !($0 in excluded)' excluded_branches.txt -)
+        fi
+
         # Record branch names (one per line) for alias validation
-        echo "$branches" | tr ' ' '\n' > branches.txt
+        printf '%s\n' "$branches" | tr ' ' '\n' | awk 'NF' > branches.txt
 
         # Convert to a JSON list
-        branches=$(echo "$branches" | jq -Rn '[inputs]')
-        echo "branches=$(echo $branches)" >> "$GITHUB_OUTPUT"
+        branches=$(jq -Rnc '[inputs]' < branches.txt)
+        echo "branches=$branches" >> "$GITHUB_OUTPUT"
 
     - name: Validate aliases
       run: |
@@ -605,6 +618,7 @@ jobs:
           echo "BEHAVIOR_PRIMARY=$BEHAVIOR_PRIMARY $(isdefault ${{vars.BEHAVIOR_PRIMARY}})"
           echo "BRANCH_ALIASES=$BRANCH_ALIASES $(isdefault ${{ vars.BRANCH_ALIASES }})"
           echo "BRANCHES_TO_DEPLOY=$BRANCHES_TO_DEPLOY $(isdefault ${{ vars.BRANCHES_TO_DEPLOY }})"
+          echo "BRANCHES_NOT_TO_DEPLOY=$BRANCHES_TO_DEPLOY $(isdefault ${{ vars.BRANCHES_NOT_TO_DEPLOY }})"
           echo "BRANCHES_TO_PREPROCESS=$BRANCHES_TO_PREPROCESS $(isdefault ${{ vars.BRANCHES_TO_PREPROCESS }})"
           echo "BRANCHES_ARCHIVED=$BRANCHES_ARCHIVED $(isdefault ${{ vars.BRANCHES_ARCHIVED }})"
           echo '```'
