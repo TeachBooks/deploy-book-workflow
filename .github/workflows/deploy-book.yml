@@ -1,15 +1,27 @@
 name: deploy-book
 
 # Based on:
-# https://jupyterbook.org/en/stable/publish/gh-pages.html
+# https://jupyterbook.org/v1/publish/gh-pages.html
 
 on:
   workflow_call:
 
+# Handle runs one at a time, in the order in which they were triggered, to prevent GitHub Pages
+# rejecting a deployment because another one is still in progress.
+# - A running deployment is never cancelled; of several waiting runs only the newest is kept,
+#   which is fine because every run builds the latest version of all branches.
+# - The group name must differ from any concurrency group used in the calling workflow,
+#   otherwise caller and called workflow block each other.
+concurrency:
+  group: deploy-book-workflow-${{ github.repository }}
+  cancel-in-progress: false
+
 # Inherit configuration variables in the environment, or assign default values.
 # Configuration variables may be set as explained here:
 # https://docs.github.com/en/actions/learn-github-actions/variables#creating-configuration-variables-for-a-repository
+# These variables need to match exactly, including capitalization.
 env:
+  
   GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
   # Relevant and required for private submodules only!
   # 1. First, create a Personal Access Token (Classic) as in https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens
@@ -48,6 +60,11 @@ env:
   # By default, deploy all branches. This is indicated by '*'.
   BRANCHES_TO_DEPLOY: ${{ vars.BRANCHES_TO_DEPLOY != '' && vars.BRANCHES_TO_DEPLOY || '*' }}
 
+  # Which branches not to release
+  # Space-separated list of branch names, e.g. 'draft experiment'.
+  # By default, no branches are excluded ('').
+  BRANCHES_NOT_TO_DEPLOY: ${{ vars.BRANCHES_NOT_TO_DEPLOY }}
+
   # Preprocessing is described here: (as described here: https://teachbooks.github.io/TeachBooks/cli/cli.html#teachbooks-build)
   # Space-separated list of branch names, e.g. 'main second third'.
   # By default, preprocess no branches ('').
@@ -60,10 +77,16 @@ env:
   # Note: does not support '*'
   BRANCHES_ARCHIVED: ${{ vars.BRANCHES_ARCHIVED }}
 
+  # Enable KaTeX prerendering in Jupyter Book builds (requires sphinxcontrib.katex)
+  # Set to 'false' to disable KaTeX prerendering even if sphinxcontrib.katex is installed
+  # By default, enables KaTeX prerendering ('true')
+  KATEX_PRERENDER: ${{ vars.KATEX_PRERENDER != '' && vars.KATEX_PRERENDER || 'true' }}
+
 
 jobs:
   get-branches:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     outputs:
       branches: ${{ steps.set-branches.outputs.branches }}
     permissions:
@@ -84,12 +107,19 @@ jobs:
           branches=$(echo "$BRANCHES_TO_DEPLOY" | tr ' ' '\n' | grep -E '\S')
         fi
 
+        # Remove branches listed in BRANCHES_NOT_TO_DEPLOY
+        printf '%s\n' "$BRANCHES_NOT_TO_DEPLOY" | tr ' ' '\n' | awk 'NF' > excluded_branches.txt
+        if [ -s excluded_branches.txt ]; then
+          branches=$(printf '%s\n' "$branches" | tr ' ' '\n' |
+            awk 'NR == FNR { excluded[$0] = 1; next } NF && !($0 in excluded)' excluded_branches.txt -)
+        fi
+
         # Record branch names (one per line) for alias validation
-        echo "$branches" | tr ' ' '\n' > branches.txt
+        printf '%s\n' "$branches" | tr ' ' '\n' | awk 'NF' > branches.txt
 
         # Convert to a JSON list
-        branches=$(echo "$branches" | jq -Rn '[inputs]')
-        echo "branches=$(echo $branches)" >> "$GITHUB_OUTPUT"
+        branches=$(jq -Rnc '[inputs]' < branches.txt)
+        echo "branches=$branches" >> "$GITHUB_OUTPUT"
 
     - name: Validate aliases
       run: |
@@ -127,11 +157,10 @@ jobs:
 
   build-books:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     needs: get-branches
     if: ${{ needs.get-branches.outputs.branches != '[]' }}
     permissions:
-      pages: write
-      id-token: write
       contents: read
     strategy:
       # If one branch fails, we may still want to deploy the other
@@ -145,6 +174,7 @@ jobs:
         ref: ${{ matrix.branch }}
         token: ${{ env.GH_TOKEN }}
         submodules: 'true'
+        fetch-depth: 0
 
     - name: Record extra cache info
       run: |
@@ -175,11 +205,11 @@ jobs:
         key: html-build-${{ matrix.branch }}-${{ hashFiles('./**', 'requirements.txt', 'EXTRA_CACHE_VARS.txt', '!./.git/**', '!./.github/**', '!./_build/**') }}
 
     - if: ${{ steps.cache-html.outputs.cache-hit != 'true' }}
-      name: Set up Python 3.11
+      name: Set up Python 3.13
       uses: actions/setup-python@v6
       id: setup-python
       with:
-        python-version: 3.11
+        python-version: 3.13
 
     - if: ${{ steps.cache-html.outputs.cache-hit != 'true' }}
       name: Record current date for cache
@@ -232,13 +262,39 @@ jobs:
         fi
 
     - if: ${{ steps.cache-html.outputs.cache-hit != 'true' }}
+      name: Check if sphinxcontrib.katex is installed and set build flag
+      id: katex-check
+      run: |
+        source .venv/bin/activate
+        
+        if pip show sphinxcontrib.katex &> /dev/null; then
+          echo "✓ sphinxcontrib.katex is installed"
+          echo "katex_prerender=true" >> $GITHUB_OUTPUT
+        else
+          echo "✗ sphinxcontrib.katex not found"
+          echo "katex_prerender=false" >> $GITHUB_OUTPUT
+        fi
+
+    - if: ${{ steps.cache-html.outputs.cache-hit != 'true' && steps.katex-check.outputs.katex_prerender == 'true' }}
+      name: Set up Node.js for KaTeX prerendering
+      uses: actions/setup-node@v7
+      with:
+        node-version: 'lts/*'
+
+    - if: ${{ steps.cache-html.outputs.cache-hit != 'true' && steps.katex-check.outputs.katex_prerender == 'true' }}
+      name: Configure KaTeX prerendering in _config.yml
+      uses: $/.github/actions/configure-katex
+      with:
+        enable: ${{ env.KATEX_PRERENDER }}
+
+    - if: ${{ steps.cache-html.outputs.cache-hit != 'true' }}
       name: Preprocess & build the book from branch
       run: |
+        option_release=''
         if [ "$BRANCHES_TO_PREPROCESS" == "*" ] || echo "$BRANCHES_TO_PREPROCESS" | tr ' ' '\n' | grep "^${{ matrix.branch }}$"; then
           option_release='--release'
-        else
-          option_release=''
         fi
+        
         set -o pipefail
         # https://stackoverflow.com/a/692407
         teachbooks build $option_release . > >(tee stdout.log) 2> >(tee stderr.log >&2)
@@ -285,9 +341,9 @@ jobs:
         if [ -s stderr.log ]; then
           {
             echo "On branch \\\`${{ matrix.branch }}\\\`:"
-            echo '\`\`\`'
+            echo '```'
             cat stderr.log
-            echo '\`\`\`'
+            echo '```'
           } >> summary.md
         fi
 
@@ -310,6 +366,13 @@ jobs:
         name: _buildstatus-${{ env.MATRIX_BRANCH_NAME_CLEAN }}
         path: "buildstatus.txt"
 
+    # Artifact naming convention:
+    # - _summary-{branch}: Build errors/warnings for this branch
+    # - _buildstatus-{branch}: Build status indicator (✓ Released, ✗ Failed, etc.)
+    # - {branch}: Built HTML book for this branch
+    # These prefixes with underscores (_summary-*, _buildstatus-*) are used to identify and extract
+    # metadata artifacts that need special handling in the upload-books job, while the main book
+    # artifacts are organized directly by branch name in the final deployment directory.
     - name: Upload the built book HTML as an artifact
       if: always()
       uses: actions/upload-artifact@v7
@@ -317,14 +380,13 @@ jobs:
         name: ${{ env.MATRIX_BRANCH_NAME_CLEAN }}
         path: "_build/html"
 
-  deploy-books:
+  upload-books:
     # Run after build-books, even if it failed
-    if: always()
+    if: ${{ always() && needs.get-branches.outputs.branches != '[]' }}
     needs:
     - get-branches
     - build-books
-    outputs:
-      summary: ${{ steps.output-summary.outputs.summary }}
+    timeout-minutes: 30
     runs-on: ubuntu-latest
     permissions:
       pages: write
@@ -484,55 +546,32 @@ jobs:
         fi
 
     - name: Add a custom 404 to redirect
-      env:
-        # https:(0)/(1)/uname.github.io(2)/rname(3)/bname(4) */
-        # if urlParts.len < 4, bname is undefined */
-        HTML_TEMPLATE_404_REDIRECT: |
-          <!DOCTYPE html><title>Redirecting...</title>
-          <body></body>
-          <script>
-          let currentUrl = window.location.href;
-          let urlParts = currentUrl.split('/');
-          console.log("urlParts before", urlParts);
-          let bname = urlParts[4];
-          console.log("bname", bname);
-          let branches = $BRANCHES;
-          console.log("branches", branches);
-          if (!branches.includes(bname)) {
-              urlParts.splice(4, 0, '$PRIMARY_BRANCH');
-              console.log("urlParts after", urlParts);
-              let newUrl = urlParts.join('/');
-              window.location.href = newUrl;
-          } else {
-              document.title = "Page Not Found";
-              document.body.innerHTML = "<h1>Page Not Found</h1>";
-          }
-          </script>
-        # HTML_TEMPLATE_404_TRUE: |
-        #   <!DOCTYPE html><title>404 Not Found</title>
-        #   404 Not Found
-      run: |
-        # echo "$HTML_TEMPLATE_404_TRUE" > final/404-not-found.html
-        echo "$HTML_TEMPLATE_404_REDIRECT" | envsubst | tee final/404.html
+      uses: $/.github/actions/create-404-redirect
+      with:
+        branches: ${{ env.BRANCHES }}
 
     - name: Upload final Pages artifact
       uses: actions/upload-pages-artifact@v5
       with:
         path: "final/"
 
+    - name: Upload summary as artifact
+      uses: actions/upload-artifact@v7
+      with:
+        name: _final-summary
+        path: summary.md
+
+  deploy-books:
+    if: ${{ always() && needs.get-branches.outputs.branches != '[]' }}
+    needs: upload-books
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    steps:
     - name: Deploy to GitHub Pages
       id: deployment
       uses: actions/deploy-pages@v5
-
-    # source: https://docs.github.com/en/actions/using-workflows/workflow-commands-for-github-actions#example-of-a-multiline-string
-    - name: Output summary
-      id: output-summary
-      run: |
-        {
-          echo 'summary<<EOF'
-          cat summary.md
-          echo EOF
-        } >> "$GITHUB_OUTPUT"
 
   summarize:
     if: always()
@@ -540,18 +579,27 @@ jobs:
       - get-branches
       - deploy-books
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
+    # Note: The _final-summary artifact may not exist if upload-books was skipped (e.g., no branches)
+    # or if all build/upload steps failed. The summarize step handles this gracefully by checking
+    # if the summary.md file exists before attempting to append it.
+    - name: Download final summary artifact
+      uses: actions/download-artifact@v8
+      with:
+        name: _final-summary
+        path: ./
     - name: Summarize
       run: |
-
-        echo "${{ needs.deploy-books.outputs.summary }}" >> $GITHUB_STEP_SUMMARY
-
-        if [ "${{ needs.deploy-books.outputs.summary }}" == "" ]; then
+        # Append the aggregated summary to Actions summary
+        if [ -f summary.md ]; then
+          cat summary.md >> "$GITHUB_STEP_SUMMARY"
+        else
           {
             echo "An unknown error has occurred, cannot display summary. It may be there were too many errors or warnings in the book build process."
             echo
             echo "- You can try building the books locally, or inspecting the workflow run logs to troubleshoot the issue."
-          } >> $GITHUB_STEP_SUMMARY
+          } >> "$GITHUB_STEP_SUMMARY"
         fi
 
         isdefault() {
@@ -571,6 +619,7 @@ jobs:
           echo "BEHAVIOR_PRIMARY=$BEHAVIOR_PRIMARY $(isdefault ${{vars.BEHAVIOR_PRIMARY}})"
           echo "BRANCH_ALIASES=$BRANCH_ALIASES $(isdefault ${{ vars.BRANCH_ALIASES }})"
           echo "BRANCHES_TO_DEPLOY=$BRANCHES_TO_DEPLOY $(isdefault ${{ vars.BRANCHES_TO_DEPLOY }})"
+          echo "BRANCHES_NOT_TO_DEPLOY=$BRANCHES_TO_DEPLOY $(isdefault ${{ vars.BRANCHES_NOT_TO_DEPLOY }})"
           echo "BRANCHES_TO_PREPROCESS=$BRANCHES_TO_PREPROCESS $(isdefault ${{ vars.BRANCHES_TO_PREPROCESS }})"
           echo "BRANCHES_ARCHIVED=$BRANCHES_ARCHIVED $(isdefault ${{ vars.BRANCHES_ARCHIVED }})"
           echo '```'
